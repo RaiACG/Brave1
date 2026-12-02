@@ -51,17 +51,18 @@ jobs:
               web.scrollView.contentInsetAdjustmentBehavior = .never
                   web.translatesAutoresizingMaskIntoConstraints = false
                   view.addSubview(web)
-                  let safe = view.safeAreaLayoutGuide
+                  // Fill the whole display, including under the side status area
                   NSLayoutConstraint.activate([
-                      web.topAnchor.constraint(equalTo: safe.topAnchor),
-                      web.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-                      web.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-                      web.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+                      web.topAnchor.constraint(equalTo: view.topAnchor),
+                      web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                      web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                      web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
                   ])
                   web.load(URLRequest(url: startURL))
               }
 
-              override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+              override var prefersStatusBarHidden: Bool { true }
+              override var prefersHomeIndicatorAutoHidden: Bool { true }
               override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
 
               // Open links that want a new window in the same view
