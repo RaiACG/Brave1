@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: xcode-27
     steps:
+      - uses: actions/checkout@v4
+
       - name: Select Xcode with iOS 27.1 SDK or newer
         run: |
           best=""; bestv="0"
@@ -24,183 +26,23 @@ jobs:
           fi
           echo "DEVELOPER_DIR=$best/Contents/Developer" >> "$GITHUB_ENV"
 
-      - name: Write app source
-        run: |
-          cat > App.swift <<'EOF'
-          import UIKit
-          import WebKit
-
-          let startURL = URL(string: "https://rebornbf.com/")!
-
-          class WebController: UIViewController, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
-              var web: WKWebView!
-
-              override func viewDidLoad() {
-                  super.viewDidLoad()
-                  view.backgroundColor = .black
-                  let config = WKWebViewConfiguration()
-                  config.websiteDataStore = .default()
-                  config.allowsInlineMediaPlayback = true
-                  config.mediaTypesRequiringUserActionForPlayback = []
-                  web = WKWebView(frame: .zero, configuration: config)
-                  web.uiDelegate = self
-                  web.navigationDelegate = self
-                  web.isOpaque = false
-                  web.backgroundColor = .black
-                  web.allowsBackForwardNavigationGestures = true
-              web.scrollView.contentInsetAdjustmentBehavior = .never
-                  view.addSubview(web)
-              view.clipsToBounds = true
-              // Three-finger tap switches between stretched and original shape
-              let tap = UITapGestureRecognizer(target: self, action: #selector(toggleStretch))
-              tap.numberOfTouchesRequired = 3
-              tap.cancelsTouchesInView = false
-              tap.delegate = self
-              view.addGestureRecognizer(tap)
-              web.load(URLRequest(url: startURL))
-              }
-
-              // The game is drawn on a fixed 640 x 1136 stage
-              let gameAspect: CGFloat = 640.0 / 1136.0
-              var stretch = !UserDefaults.standard.bool(forKey: "originalShape")
-
-              override func viewDidLayoutSubviews() {
-                  super.viewDidLayoutSubviews()
-                  layoutGame()
-              }
-
-              // Size the web view to the game's shape, then scale each axis to fill the screen
-              func layoutGame() {
-                  let screen = view.bounds.size
-                  guard screen.width > 0, screen.height > 0 else { return }
-                  var size = screen
-                  if stretch {
-                      if screen.width / screen.height > gameAspect {
-                          size.width = screen.height * gameAspect
-                      } else {
-                          size.height = screen.width / gameAspect
-                      }
-                  }
-                  web.transform = .identity
-                  web.bounds = CGRect(origin: .zero, size: size)
-                  web.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-                  web.transform = CGAffineTransform(scaleX: screen.width / size.width,
-                                                    y: screen.height / size.height)
-              }
-
-              @objc func toggleStretch() {
-                  stretch.toggle()
-                  UserDefaults.standard.set(!stretch, forKey: "originalShape")
-                  layoutGame()
-              }
-
-              func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                                     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-                  true
-              }
-
-              override var prefersStatusBarHidden: Bool { true }
-              override var prefersHomeIndicatorAutoHidden: Bool { true }
-              override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
-
-              // Open links that want a new window in the same view
-              func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                           for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-                  webView.load(action.request)
-                  return nil
-              }
-
-              func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                           initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-                  let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-                  a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
-                  present(a, animated: true)
-              }
-
-              func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                           initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-                  let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-                  a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
-                  a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
-                  present(a, animated: true)
-              }
-
-              func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-                           withError error: Error) {
-                  if (error as NSError).code == NSURLErrorCancelled { return }
-                  let a = UIAlertController(title: "Can't connect", message: error.localizedDescription,
-                                            preferredStyle: .alert)
-                  a.addAction(UIAlertAction(title: "Retry", style: .default) { _ in
-                      webView.load(URLRequest(url: startURL))
-                  })
-                  present(a, animated: true)
-              }
-
-              func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-                  webView.reload()
-              }
-          }
-
-          @main
-          class AppDelegate: UIResponder, UIApplicationDelegate {
-              func application(_ application: UIApplication,
-                               configurationForConnecting session: UISceneSession,
-                               options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-                  let config = UISceneConfiguration(name: nil, sessionRole: session.role)
-                  config.delegateClass = SceneDelegate.self
-                  return config
-              }
-          }
-
-          class SceneDelegate: UIResponder, UIWindowSceneDelegate {
-              var window: UIWindow?
-              func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
-                         options: UIScene.ConnectionOptions) {
-                  guard let windowScene = scene as? UIWindowScene else { return }
-                  window = UIWindow(windowScene: windowScene)
-                  window?.rootViewController = WebController()
-                  window?.makeKeyAndVisible()
-              }
-          }
-          EOF
-
-          cat > Info.plist <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key><string>BFRWeb</string>
-            <key>CFBundleIdentifier</key><string>com.example.bfrweb</string>
-            <key>CFBundleName</key><string>BFRWeb</string>
-            <key>CFBundleDisplayName</key><string>BFR Web</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>1.0</string>
-            <key>CFBundleVersion</key><string>1</string>
-            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
-            <key>MinimumOSVersion</key><string>15.0</string>
-            <key>LSRequiresIPhoneOS</key><true/>
-            <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
-            <key>UILaunchScreen</key><dict/>
-            <key>UIApplicationSceneManifest</key>
-            <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-            <key>UISupportedInterfaceOrientations</key>
-            <array>
-              <string>UIInterfaceOrientationPortrait</string>
-              <string>UIInterfaceOrientationPortraitUpsideDown</string>
-              <string>UIInterfaceOrientationLandscapeLeft</string>
-              <string>UIInterfaceOrientationLandscapeRight</string>
-            </array>
-          </dict>
-          </plist>
-          EOF
-
       - name: Compile and package
         run: |
           APP=Payload/BFRWeb.app
-          mkdir -p "$APP"
+          mkdir -p "$APP" Assets.xcassets/AppIcon.appiconset
           xcrun -sdk iphoneos swiftc -parse-as-library -O \
             -target arm64-apple-ios15.0 App.swift -o "$APP/BFRWeb"
-          cp Info.plist "$APP/Info.plist"
+          cp Info.plist tweaks.js "$APP/"
+
+          cp icon.png Assets.xcassets/AppIcon.appiconset/icon.png
+          echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
+            > Assets.xcassets/AppIcon.appiconset/Contents.json
+          xcrun actool Assets.xcassets --compile "$APP" --platform iphoneos \
+            --minimum-deployment-target 15.0 --app-icon AppIcon \
+            --target-device iphone --target-device ipad \
+            --output-partial-info-plist icon.plist
+          /usr/libexec/PlistBuddy -c "Merge icon.plist" "$APP/Info.plist"
+
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           plutil -insert DTPlatformName -string iphoneos "$APP/Info.plist"
           plutil -insert DTPlatformVersion -string "$SDK" "$APP/Info.plist"
