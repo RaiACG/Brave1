@@ -1,0 +1,140 @@
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Write app source
+        run: |
+          cat > App.swift <<'EOF'
+          import UIKit
+          import WebKit
+
+          let startURL = URL(string: "https://rebornbf.com/")!
+
+          class WebController: UIViewController, WKUIDelegate, WKNavigationDelegate {
+              var web: WKWebView!
+
+              override func viewDidLoad() {
+                  super.viewDidLoad()
+                  view.backgroundColor = .black
+                  let config = WKWebViewConfiguration()
+                  config.websiteDataStore = .default()
+                  config.allowsInlineMediaPlayback = true
+                  config.mediaTypesRequiringUserActionForPlayback = []
+                  web = WKWebView(frame: .zero, configuration: config)
+                  web.uiDelegate = self
+                  web.navigationDelegate = self
+                  web.isOpaque = false
+                  web.backgroundColor = .black
+                  web.allowsBackForwardNavigationGestures = true
+                  web.translatesAutoresizingMaskIntoConstraints = false
+                  view.addSubview(web)
+                  let safe = view.safeAreaLayoutGuide
+                  NSLayoutConstraint.activate([
+                      web.topAnchor.constraint(equalTo: safe.topAnchor),
+                      web.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+                      web.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+                      web.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+                  ])
+                  web.load(URLRequest(url: startURL))
+              }
+
+              override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+              // Open links that want a new window in the same view
+              func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                           for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+                  webView.load(action.request)
+                  return nil
+              }
+
+              func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                           initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+                  let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+                  a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+                  present(a, animated: true)
+              }
+
+              func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                           initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+                  let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+                  a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+                  a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+                  present(a, animated: true)
+              }
+
+              func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                           withError error: Error) {
+                  if (error as NSError).code == NSURLErrorCancelled { return }
+                  let a = UIAlertController(title: "Can't connect", message: error.localizedDescription,
+                                            preferredStyle: .alert)
+                  a.addAction(UIAlertAction(title: "Retry", style: .default) { _ in
+                      webView.load(URLRequest(url: startURL))
+                  })
+                  present(a, animated: true)
+              }
+
+              func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+                  webView.reload()
+              }
+          }
+
+          @main
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+              var window: UIWindow?
+              func application(_ application: UIApplication,
+                               didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  window = UIWindow(frame: UIScreen.main.bounds)
+                  window?.rootViewController = WebController()
+                  window?.makeKeyAndVisible()
+                  return true
+              }
+          }
+          EOF
+
+          cat > Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>BFRWeb</string>
+            <key>CFBundleIdentifier</key><string>com.example.bfrweb</string>
+            <key>CFBundleName</key><string>BFRWeb</string>
+            <key>CFBundleDisplayName</key><string>BFR Web</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleVersion</key><string>1</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>MinimumOSVersion</key><string>15.0</string>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+            <key>UILaunchScreen</key><dict/>
+            <key>UISupportedInterfaceOrientations</key>
+            <array>
+              <string>UIInterfaceOrientationPortrait</string>
+              <string>UIInterfaceOrientationLandscapeLeft</string>
+              <string>UIInterfaceOrientationLandscapeRight</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Compile and package
+        run: |
+          APP=Payload/BFRWeb.app
+          mkdir -p "$APP"
+          xcrun -sdk iphoneos swiftc -parse-as-library -O \
+            -target arm64-apple-ios15.0 App.swift -o "$APP/BFRWeb"
+          cp Info.plist "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          zip -r BFRWeb.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BFRWeb-ipa
+          path: BFRWeb.ipa
