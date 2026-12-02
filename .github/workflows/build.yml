@@ -9,8 +9,21 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: xcode-27
     steps:
+      - name: Select Xcode with iOS 27.1 SDK or newer
+        run: |
+          best=""; bestv="0"
+          for app in /Applications/Xcode*.app; do
+            v=$(DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null) || continue
+            echo "$app -> iOS SDK $v"
+            if [ "$(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1)" = "$v" ]; then best="$app"; bestv="$v"; fi
+          done
+          if [ "$(printf '27.1\n%s\n' "$bestv" | sort -V | head -1)" != "27.1" ]; then
+            echo "::error::iPhone Duo needs the iOS 27.1 SDK, newest found is $bestv"; exit 1
+          fi
+          echo "DEVELOPER_DIR=$best/Contents/Developer" >> "$GITHUB_ENV"
+
       - name: Write app source
         run: |
           cat > App.swift <<'EOF'
@@ -35,6 +48,7 @@ jobs:
                   web.isOpaque = false
                   web.backgroundColor = .black
                   web.allowsBackForwardNavigationGestures = true
+              web.scrollView.contentInsetAdjustmentBehavior = .never
                   web.translatesAutoresizingMaskIntoConstraints = false
                   view.addSubview(web)
                   let safe = view.safeAreaLayoutGuide
@@ -48,6 +62,7 @@ jobs:
               }
 
               override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+              override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
 
               // Open links that want a new window in the same view
               func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -89,13 +104,23 @@ jobs:
 
           @main
           class AppDelegate: UIResponder, UIApplicationDelegate {
-              var window: UIWindow?
               func application(_ application: UIApplication,
-                               didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                  window = UIWindow(frame: UIScreen.main.bounds)
+                               configurationForConnecting session: UISceneSession,
+                               options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+                  let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+                  config.delegateClass = SceneDelegate.self
+                  return config
+              }
+          }
+
+          class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+              var window: UIWindow?
+              func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                         options: UIScene.ConnectionOptions) {
+                  guard let windowScene = scene as? UIWindowScene else { return }
+                  window = UIWindow(windowScene: windowScene)
                   window?.rootViewController = WebController()
                   window?.makeKeyAndVisible()
-                  return true
               }
           }
           EOF
@@ -117,9 +142,12 @@ jobs:
             <key>LSRequiresIPhoneOS</key><true/>
             <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
             <key>UILaunchScreen</key><dict/>
+            <key>UIApplicationSceneManifest</key>
+            <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
             <key>UISupportedInterfaceOrientations</key>
             <array>
               <string>UIInterfaceOrientationPortrait</string>
+              <string>UIInterfaceOrientationPortraitUpsideDown</string>
               <string>UIInterfaceOrientationLandscapeLeft</string>
               <string>UIInterfaceOrientationLandscapeRight</string>
             </array>
@@ -134,6 +162,10 @@ jobs:
           xcrun -sdk iphoneos swiftc -parse-as-library -O \
             -target arm64-apple-ios15.0 App.swift -o "$APP/BFRWeb"
           cp Info.plist "$APP/Info.plist"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          plutil -insert DTPlatformName -string iphoneos "$APP/Info.plist"
+          plutil -insert DTPlatformVersion -string "$SDK" "$APP/Info.plist"
+          plutil -insert DTSDKName -string "iphoneos$SDK" "$APP/Info.plist"
           plutil -lint "$APP/Info.plist"
           zip -r BFRWeb.ipa Payload
 
