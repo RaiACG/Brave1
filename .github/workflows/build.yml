@@ -32,7 +32,7 @@ jobs:
 
           let startURL = URL(string: "https://rebornbf.com/")!
 
-          class WebController: UIViewController, WKUIDelegate, WKNavigationDelegate {
+          class WebController: UIViewController, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate {
               var web: WKWebView!
 
               override func viewDidLoad() {
@@ -49,16 +49,54 @@ jobs:
                   web.backgroundColor = .black
                   web.allowsBackForwardNavigationGestures = true
               web.scrollView.contentInsetAdjustmentBehavior = .never
-                  web.translatesAutoresizingMaskIntoConstraints = false
                   view.addSubview(web)
-                  // Fill the whole display, including under the side status area
-                  NSLayoutConstraint.activate([
-                      web.topAnchor.constraint(equalTo: view.topAnchor),
-                      web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                      web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                      web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-                  ])
-                  web.load(URLRequest(url: startURL))
+              view.clipsToBounds = true
+              // Three-finger tap switches between stretched and original shape
+              let tap = UITapGestureRecognizer(target: self, action: #selector(toggleStretch))
+              tap.numberOfTouchesRequired = 3
+              tap.cancelsTouchesInView = false
+              tap.delegate = self
+              view.addGestureRecognizer(tap)
+              web.load(URLRequest(url: startURL))
+              }
+
+              // The game is drawn on a fixed 640 x 1136 stage
+              let gameAspect: CGFloat = 640.0 / 1136.0
+              var stretch = !UserDefaults.standard.bool(forKey: "originalShape")
+
+              override func viewDidLayoutSubviews() {
+                  super.viewDidLayoutSubviews()
+                  layoutGame()
+              }
+
+              // Size the web view to the game's shape, then scale each axis to fill the screen
+              func layoutGame() {
+                  let screen = view.bounds.size
+                  guard screen.width > 0, screen.height > 0 else { return }
+                  var size = screen
+                  if stretch {
+                      if screen.width / screen.height > gameAspect {
+                          size.width = screen.height * gameAspect
+                      } else {
+                          size.height = screen.width / gameAspect
+                      }
+                  }
+                  web.transform = .identity
+                  web.bounds = CGRect(origin: .zero, size: size)
+                  web.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+                  web.transform = CGAffineTransform(scaleX: screen.width / size.width,
+                                                    y: screen.height / size.height)
+              }
+
+              @objc func toggleStretch() {
+                  stretch.toggle()
+                  UserDefaults.standard.set(!stretch, forKey: "originalShape")
+                  layoutGame()
+              }
+
+              func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+                  true
               }
 
               override var prefersStatusBarHidden: Bool { true }
